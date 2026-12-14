@@ -1,0 +1,39 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: cpaas, POSTGRES_PASSWORD: cpaas, POSTGRES_DB: cpaas }
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data", "./db/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U cpaas -d cpaas"], interval: 5s, timeout: 3s, retries: 10 }
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 10 }
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"], interval: 5s, timeout: 5s, retries: 10 }
+  gateway:
+    build: { context: ., dockerfile: Dockerfile.gateway }
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgres://cpaas:cpaas@postgres:5432/cpaas?sslmode=disable
+      REDIS_ADDR: redis:6379
+      RATE_LIMIT_PER_MINUTE: 60
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+    ports: ["8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  worker:
+    build: { context: ., dockerfile: Dockerfile.worker }
+    environment:
+      DATABASE_URL: postgres://cpaas:cpaas@postgres:5432/cpaas
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      MAX_ATTEMPTS: 3
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+volumes: { pgdata: {} }
