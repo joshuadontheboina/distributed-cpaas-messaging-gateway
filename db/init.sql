@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS messages (
  recipient VARCHAR(320) NOT NULL,
  subject VARCHAR(255),
  body TEXT NOT NULL,
- status VARCHAR(24) NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','processing','retrying','sent','failed','dead_letter')),
+ status VARCHAR(24) NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','processing','retrying','sent','failed','dead_letter','delivered')),
  attempts INTEGER NOT NULL DEFAULT 0,
  max_attempts INTEGER NOT NULL DEFAULT 3,
  provider_message_id VARCHAR(128),

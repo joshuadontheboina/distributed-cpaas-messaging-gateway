@@ -44,7 +44,7 @@ async def handle_message(message: aio_pika.IncomingMessage):
                 log.error("Unknown message %s", message_id)
                 return
 
-            if row["status"] in ("sent", "failed", "dead_letter"):
+            if row["status"] in ("sent", "delivered", "failed", "dead_letter"):
                 log.info("Skipping terminal message %s", message_id)
                 return
 
@@ -68,7 +68,7 @@ async def handle_message(message: aio_pika.IncomingMessage):
                 )
                 await record_event(conn, message_id, "sent", "Mock provider accepted message")
 
-            log.info("Delivered %s", message_id)
+            log.info("Mock provider accepted %s", message_id)
 
         except Exception as exc:
             async with pool.acquire() as conn:
@@ -114,6 +114,23 @@ async def lifespan(app: FastAPI):
     pool = await asyncpg.create_pool(
         DATABASE_URL, min_size=1, max_size=10
     )
+
+
+    # Upgrade existing databases once, including previously created Docker volumes.
+    async with pool.acquire() as db:
+        async with db.transaction():
+            await db.execute("SELECT pg_advisory_xact_lock(7342188)")
+            check = await db.fetchval(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid='messages'::regclass AND conname='messages_status_check'"
+            )
+            if not check:
+                raise RuntimeError("Expected messages_status_check in the project database")
+            if "'delivered'" not in check:
+                await db.execute(
+                    "ALTER TABLE messages DROP CONSTRAINT messages_status_check, "
+                    "ADD CONSTRAINT messages_status_check CHECK (status IN ('queued','processing','retrying','sent','failed','dead_letter','delivered'))"
+                )
 
     connection = await aio_pika.connect_robust(RABBITMQ_URL)
     channel = await connection.channel()

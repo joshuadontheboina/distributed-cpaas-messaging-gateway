@@ -99,7 +99,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
         return
     }
 
-    cacheKey := "message:" + id
+    cacheKey := "message:receipt-v1:" + id
 
     // 1. Check Redis cache
     cached, e := h.Redis.Get(ctx, cacheKey).Result()
@@ -118,7 +118,12 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
         return
     }
 
-    // 3. Store the message in Redis for 30 seconds
+    // Cache only final states so a receipt is immediately visible.
+    if m.Status != "delivered" && m.Status != "dead_letter" && m.Status != "failed" {
+        write(w, 200, m)
+        return
+    }
+
     data, e := json.Marshal(m)
     if e == nil {
         _ = h.Redis.Set(ctx, cacheKey, data, 30*time.Second).Err()
